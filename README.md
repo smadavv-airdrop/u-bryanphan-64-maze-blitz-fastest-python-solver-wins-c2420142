@@ -37,6 +37,10 @@ Everything is exact: levels are whole steps, so the first level that contains
   `C` characters (`.` open, `#` wall, `S` start, `E` exit).
 - Output: `/output/<id>.out`, `T` lines, each an integer.
 - Python 3.13, standard library only, no I/O beyond the files named above.
+- The two mount points are also read from `MAKEFUN_INPUT_DIR` and
+  `MAKEFUN_OUTPUT_DIR` when the harness exports them, which is how the same
+  `main.py` runs outside the pinned container; `/input` and `/output` stay the
+  default.
 
 ## License
 

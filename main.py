@@ -1,53 +1,44 @@
 """Exact 4-directional shortest path for batches of grid mazes, bit-parallel.
 
-The grid of each maze is packed into one Python integer with a sentinel ring of
-wall bits around it, so a BFS level is four shifts and three masks done by the
-interpreter's own big-integer arithmetic instead of one Python step per cell.
+Each maze is packed into one Python integer with a ring of wall bits around it,
+so a BFS level is four shifts and three masks evaluated by the interpreter's own
+big-integer arithmetic instead of one Python step per cell. Two fronts grow from
+'S' and 'E' and meet in the middle, which halves the number of levels.
+
+The run contract is a file in and a file out: the batch is read from
+/input/<id>.in and the answers are written to /output/<id>.out. The harness also
+exports the two mount points as MAKEFUN_INPUT_DIR / MAKEFUN_OUTPUT_DIR, which is
+what a run outside the pinned container sees, so both are honoured.
 """
 
 import os
-import sys
 
-IN_DIR = "/input"
-OUT_DIR = "/output"
+IN_DIR = os.environ.get("MAKEFUN_INPUT_DIR") or "/input"
+OUT_DIR = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
 
-# '.' 'S' 'E' are open cells; '#' is a wall; anything else (a stray CR) is a wall.
+# '.' 'S' 'E' are open cells, '#' a wall; anything else (a stray CR) is a wall.
 _OPEN = bytes.maketrans(b".SE#", b"1110")
+_BLANK = b"\n\r\t "
 
 
-def solve(grid, rows, cols):
+def solve(rows, cols, cells, start, end):
     """Least number of 4-directional steps from 'S' to 'E', or -1."""
     width = cols + 2
-    parts = ["0" * width]
-    start = -1
-    end = -1
-    for r in range(rows):
-        raw = grid[r]
-        parts.append("0" + raw.translate(_OPEN).decode() + "0")
-        if start < 0:
-            c = raw.find(b"S")
-            if c >= 0:
-                start = (r + 1) * width + c + 1
-        if end < 0:
-            c = raw.find(b"E")
-            if c >= 0:
-                end = (r + 1) * width + c + 1
-    parts.append("0" * width)
-    packed = "".join(parts)
-    if start < 0 or end < 0:
-        return -1
-
+    ring = b"0" * width
+    parts = [ring]
+    for raw in cells:
+        parts.append(b"0" + raw.translate(_OPEN) + b"0")
+    parts.append(ring)
+    packed = b"".join(parts)
     total = len(packed)
-    mask = int(packed, 2)
-    start_bit = 1 << (total - 1 - start)
-    end_bit = 1 << (total - 1 - end)
-    if start_bit == end_bit:
-        return 0
+    start_bit = 1 << (total - 1 - ((start[0] + 1) * width + start[1] + 1))
+    end_bit = 1 << (total - 1 - ((end[0] + 1) * width + end[1] + 1))
+    mask = int(packed, 2) | start_bit | end_bit
 
-    seen_a = start_bit
-    seen_b = end_bit
     fa = start_bit
     fb = end_bit
+    seen_a = start_bit
+    seen_b = end_bit
     da = 0
     db = 0
     while True:
@@ -70,18 +61,22 @@ def solve(grid, rows, cols):
 
 
 def parse(blob):
-    lines = [ln.rstrip(b"\r") for ln in blob.split(b"\n")]
+    """Answers for one batch, in the order the mazes appear."""
+    lines = blob.split(b"\n")
     n = len(lines)
     i = 0
-    while i < n and not lines[i].strip():
+    while i < n and not lines[i].strip(_BLANK):
         i += 1
     if i >= n:
         return []
-    count = int(lines[i])
-    i += 1
     answers = []
+    try:
+        count = int(lines[i])
+    except ValueError:
+        return []
+    i += 1
     for _ in range(count):
-        while i < n and not lines[i].strip():
+        while i < n and not lines[i].strip(_BLANK):
             i += 1
         if i >= n:
             break
@@ -89,14 +84,27 @@ def parse(blob):
         i += 1
         rows = int(head[0])
         cols = int(head[1])
-        grid = []
-        while len(grid) < rows and i < n:
+        cells = []
+        start = None
+        end = None
+        while len(cells) < rows and i < n:
             line = lines[i]
             i += 1
-            if not line.strip():
+            if not line.strip(_BLANK):
                 continue
-            grid.append(line)
-        answers.append(solve(grid, rows, cols))
+            if start is None:
+                c = line.find(b"S")
+                if c >= 0:
+                    start = (len(cells), c)
+            if end is None:
+                c = line.find(b"E")
+                if c >= 0:
+                    end = (len(cells), c)
+            cells.append(line)
+        if start is None or end is None:
+            answers.append(-1)
+        else:
+            answers.append(solve(rows, cols, cells, start, end))
     return answers
 
 
@@ -111,12 +119,9 @@ def main():
         with open(os.path.join(IN_DIR, name), "rb") as handle:
             blob = handle.read()
         answers = parse(blob)
-        out = os.path.join(OUT_DIR, name[:-3] + ".out")
-        with open(out, "w") as handle:
-            handle.write("\n".join(str(a) for a in answers))
-            handle.write("\n")
+        with open(os.path.join(OUT_DIR, name[:-3] + ".out"), "wb") as handle:
+            handle.write(b"\n".join(b"%d" % a for a in answers) + b"\n")
 
 
 if __name__ == "__main__":
     main()
-    sys.exit(0)
