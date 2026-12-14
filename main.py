@@ -34,29 +34,32 @@ def solve(rows, cols, cells, start, end):
     start_bit = 1 << (total - 1 - ((start[0] + 1) * width + start[1] + 1))
     end_bit = 1 << (total - 1 - ((end[0] + 1) * width + end[1] + 1))
     mask = int(packed, 2) | start_bit | end_bit
+    # free_a / free_b are the cells each front has not reached yet; a level is
+    # one masked shift set instead of a shift, a mask and a negated seen set.
+    free_a = mask
+    free_b = mask
 
     fa = start_bit
     fb = end_bit
-    seen_a = start_bit
-    seen_b = end_bit
     da = 0
     db = 0
+    up = width
     while True:
-        ra = ((fa << 1) | (fa >> 1) | (fa << width) | (fa >> width)) & mask & ~seen_a
+        ra = (((fa << 1) | (fa >> 1)) | ((fa << up) | (fa >> width))) & free_a
         if not ra:
             return -1
         da += 1
         if ra & fb:
             return da + db
-        seen_a |= ra
+        free_a ^= ra
         fa = ra
-        rb = ((fb << 1) | (fb >> 1) | (fb << width) | (fb >> width)) & mask & ~seen_b
+        rb = (((fb << 1) | (fb >> 1)) | ((fb << up) | (fb >> width))) & free_b
         if not rb:
             return -1
         db += 1
         if rb & fa:
             return da + db
-        seen_b |= rb
+        free_b ^= rb
         fb = rb
 
 
